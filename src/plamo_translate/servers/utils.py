@@ -127,9 +127,7 @@ def find_free_port(
 
 
 def update_config(**kwargs) -> Dict[str, Any]:
-    tmp_dir = os.environ.get("TMPDIR", None)
-    if tmp_dir is None:
-        raise ValueError("TMPDIR environment variable is not set. Please set it to a valid directory.")
+    tmp_dir = os.environ.get("TMPDIR", "/tmp")
     tmp_config_path = Path(tmp_dir) / "plamo-translate-config.json"
 
     if not tmp_config_path.exists():

@@ -40,6 +40,14 @@ def start_mcp_server(backend_type: str, log_level: str, show_progress: bool = Fa
             server.run(transport="streamable-http")
         except Exception as e:
             print(f"Error during server running: {e}")
+    elif backend_type == "llama-cpp":
+        from plamo_translate.servers.llama_cpp import server as llama_cpp_server
+
+        server = llama_cpp_server.PLaMoTranslateServer(log_level=log_level, show_progress=show_progress)
+        try:
+            server.run(transport="streamable-http")
+        except Exception as e:
+            print(f"Error during server running: {e}")
     else:
         raise ValueError(f"Unsupported backend type: {backend_type}")
 
@@ -202,11 +210,18 @@ def main() -> None:
         choices=SUPPORTED_LANGUAGES + [""],
     )
     global_parser.add_argument(
+        "--model",
+        "-m",
+        type=str,
+        default=os.getenv("PLAMO_TRANSLATE_CLI_MODEL_NAME", ""),
+        help="Path to the GGUF model file (for llama-cpp) or model name (for mlx)",
+    )
+    global_parser.add_argument(
         "--backend-type",
         type=str,
-        default="mlx",
-        choices=["mlx"],
-        help="Server backend to use (default: mlx on macOS, transformers elsewhere)",
+        default="mlx" if sys.platform == "darwin" else "llama-cpp",
+        choices=["mlx", "llama-cpp"],
+        help="Server backend to use (default: mlx on macOS, llama-cpp elsewhere)",
     )
     global_parser.add_argument(
         "--precision",
@@ -266,12 +281,22 @@ def main() -> None:
 
     args.stream = not args.no_stream
     if args.backend_type == "mlx":
-        if args.precision == "4bit":
+        if args.model != "":
+            model_name = args.model
+        elif args.precision == "4bit":
             model_name = "mlx-community/plamo-2-translate"
         elif args.precision == "8bit":
             model_name = "mlx-community/plamo-2-translate-8bit"
         elif args.precision == "bf16":
             model_name = "mlx-community/plamo-2-translate-bf16"
+    elif args.backend_type == "llama-cpp":
+        # For llama-cpp, model_name is typically a path to a GGUF file
+        model_name = args.model
+        if model_name == "":
+            print(
+                "Error: For llama-cpp backend, please specify the GGUF model path via --model (-m) or PLAMO_TRANSLATE_CLI_MODEL_NAME environment variable."
+            )
+            sys.exit(1)
 
     update_config(backend_type=args.backend_type, model_name=model_name)
 
