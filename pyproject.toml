@@ -1,7 +1,7 @@
 [project]
 name = "plamo-translate"
 version = "1.0.0"
-description = "Add your description here"
+description = "CLI tool for translation using PLaMo-2-translate model"
 readme = "README.md"
 authors = [
     { name = "Shunta Saito", email = "shunta@preferred.jp" },
@@ -34,6 +34,8 @@ classifiers = [
     "Topic :: Utilities",
     "Environment :: MacOS X",
     "Environment :: Console",
+    "Operating System :: POSIX :: Linux",
+    "Environment :: GPU :: NVIDIA CUDA",
 ]
 dependencies = [
     "mcp[cli]>=1.9.2",

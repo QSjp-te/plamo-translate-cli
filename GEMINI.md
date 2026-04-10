@@ -32,6 +32,7 @@ source .venv/bin/activate
 
 - **翻訳の実行（Linux / llama-cpp）**:
   GGUFモデルのパスを環境変数または `-m` 引数で指定してください。
+  直接翻訳エンジンを使用するため、MCPサーバーの起動は不要です。
   ```sh
   # 引数で指定する場合
   cat file.txt | plamo-translate -m ~/path/to/model.gguf > file.ja.txt
@@ -39,6 +40,15 @@ source .venv/bin/activate
   # 環境変数で指定する場合
   export PLAMO_TRANSLATE_CLI_MODEL_NAME=~/path/to/model.gguf
   cat file.txt | plamo-translate > file.ja.txt
+  ```
+- **バッチ翻訳（一括処理）**:
+  ディレクトリ内のファイルを再帰的に探索して翻訳します。
+  ```sh
+  # サフィックスモード (README.md -> README.ja.md)
+  plamo-translate batch -d ./docs -p "*.md" -m model.gguf
+
+  # ディレクトリモード (docs/README.md -> docs/ja/README.md)
+  plamo-translate batch -d ./docs -p "*.md" --output-mode directory -m model.gguf
   ```
 - **翻訳の実行（macOS / mlx）**:
   ```sh
@@ -76,6 +86,8 @@ pytest tests/
 - `PLAMO_TRANSLATE_CLI_SERVER_START_PORT`: サーバーの開始ポート番号。
 - `PLAMO_TRANSLATE_CLI_MODEL_NAME`: 使用するモデル名（デフォルトは`mlx-community/plamo-2-translate`）。
 - `PLAMO_TRANSLATE_CLI_TEMP`, `PLAMO_TRANSLATE_CLI_TOP_P`など: 推論パラメータの調整。
+- `PLAMO_TRANSLATE_CHUNK_SIZE`: チャンク分割時の文字数上限（デフォルト 8000）。
+- `PLAMO_MAX_TOKENS`: コンテキスト長（n_ctx）の設定。
 
 ## プロジェクト構造
 

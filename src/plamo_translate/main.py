@@ -48,6 +48,14 @@ def start_mcp_server(backend_type: str, log_level: str, show_progress: bool = Fa
             server.run(transport="streamable-http")
         except Exception as e:
             print(f"Error during server running: {e}")
+    elif backend_type == "vllm":
+        from plamo_translate.servers.vllm import server as vllm_server
+
+        server = vllm_server.PLaMoTranslateServer(log_level=log_level, show_progress=show_progress)
+        try:
+            server.run(transport="streamable-http")
+        except Exception as e:
+            print(f"Error during server running: {e}")
     else:
         raise ValueError(f"Unsupported backend type: {backend_type}")
 
@@ -82,103 +90,79 @@ async def print_translation(
 
 
 def run_translate(args: argparse.Namespace) -> None:
-    from_lang = args.from_lang
-    if from_lang != "":
-        from_lang = f" lang:{from_lang}"
+    from plamo_translate.translator import DirectTranslator
+    import json
 
-    to = args.to
-    if to != "":
-        to = f" lang:{to}"
+    llama_cpp_args = None
+    if args.llama_cpp_args:
+        try:
+            llama_cpp_args = json.loads(args.llama_cpp_args)
+        except json.JSONDecodeError as e:
+            print(f"Error parsing --llama-cpp-args: {e}")
+            sys.exit(1)
 
-    backend_type = args.backend_type
-    stream = args.stream
-
-    if args.input is None and not args.interactive:
-        input_text = sys.stdin.read()
-        args.input = input_text
-    else:
-        input_text = args.input
-
-    messages: List[Dict[str, str]] = []
-
-    if not check_server_running():
-        if args.interactive:
-            show_progress = True
-        else:
-            show_progress = False
-        server = multiprocessing.Process(
-            target=start_mcp_server,
-            args=(backend_type, "CRITICAL", show_progress),
-            daemon=True,
-        )
-        server.start()
-        wait_for_server_ready()
-
-    client = translate.MCPClient(stream=stream)
-
+    # Use DirectTranslator (No MCP server needed for direct CLI usage)
     try:
-        if args.interactive:
-            history_file = Path.home() / ".plamo_translate_history"
-            if not history_file.exists():
-                history_file.touch()
-            try:
-                readline.read_history_file(history_file)
-                readline.set_history_length(-1)
-            except Exception:
-                print(f"History file {history_file} not found. Starting a new history file.")
-            atexit.register(readline.write_history_file, history_file)
-            print("Interactive mode enabled. Type your input below (Ctrl+D to exit).")
-
-            while True:
-                try:
-                    input_text = input("> ")
-                    if input_text.strip() == "":
-                        continue
-
-                    messages.append(
-                        {
-                            "role": "user",
-                            "content": f"input{from_lang}\n{input_text}",
-                        },
-                    )
-                    messages.append(
-                        {
-                            "role": "user",
-                            "content": f"output{to}\n",
-                        },
-                    )
-                    messages = asyncio.run(print_translation(client, messages, stream=args.stream))
-
-                except KeyboardInterrupt:
-                    print("\nTranslation interrupted by user (Ctrl+C).")
-                    sys.exit(0)
-                    break
-                except EOFError:
-                    print("\nCtrl+D received. Exiting.")
-                    sys.exit(0)
-                    break
-
-        else:
-            # Non-interactive mode: translate the input once
-            messages.append(
-                {
-                    "role": "user",
-                    "content": f"input{from_lang}\n{input_text}",
-                },
-            )
-            messages.append(
-                {
-                    "role": "user",
-                    "content": f"output{to}\n",
-                },
-            )
-            asyncio.run(print_translation(client, messages, stream=args.stream))
-
+        translator = DirectTranslator(
+            model_path=args.model,
+            llama_cpp_args=llama_cpp_args,
+        )
     except Exception as e:
-        raise e
+        print(f"Error initializing translator: {e}")
+        sys.exit(1)
 
-    finally:
-        sys.exit(0)
+    from_lang = args.from_lang
+    if from_lang == "English|Japanese":
+        from_lang = ""  # Let the model detect
+
+    to_lang = args.to
+
+    if args.interactive:
+        history_file = Path.home() / ".plamo_translate_history"
+        if not history_file.exists():
+            history_file.touch()
+        try:
+            readline.read_history_file(history_file)
+            readline.set_history_length(-1)
+        except Exception:
+            print(f"History file {history_file} not found. Starting a new history file.")
+        atexit.register(readline.write_history_file, history_file)
+        print("Interactive mode enabled (Direct Mode). Type your input below (Ctrl+D to exit).")
+
+        while True:
+            try:
+                input_text = input("> ")
+                if input_text.strip() == "":
+                    continue
+
+                result = translator.translate(input_text, from_lang, to_lang)
+                print(result)
+
+            except KeyboardInterrupt:
+                print("\nTranslation interrupted by user (Ctrl+C).")
+                sys.exit(0)
+            except EOFError:
+                print("\nCtrl+D received. Exiting.")
+                sys.exit(0)
+            except Exception as e:
+                print(f"\nError: {e}")
+
+    else:
+        # Non-interactive mode
+        if args.input is None:
+            input_text = sys.stdin.read()
+        else:
+            input_text = args.input
+
+        try:
+            result = translator.translate(input_text, from_lang, to_lang)
+            print(result)
+        except Exception as e:
+            print(f"Error during translation: {e}")
+            sys.stderr.write(f"Error: {e}\n")
+            sys.exit(1)
+
+    sys.exit(0)
 
 
 def main() -> None:
@@ -220,8 +204,15 @@ def main() -> None:
         "--backend-type",
         type=str,
         default="mlx" if sys.platform == "darwin" else "llama-cpp",
-        choices=["mlx", "llama-cpp"],
+        choices=["mlx", "llama-cpp", "vllm"],
         help="Server backend to use (default: mlx on macOS, llama-cpp elsewhere)",
+    )
+    global_parser.add_argument(
+        "--llama-cpp-args",
+        type=str,
+        default=None,
+        help='JSON string of extra args for Llama() constructor. '
+             'Example: \'{"n_gpu_layers": 20, "n_ctx": 16384}\'',
     )
     global_parser.add_argument(
         "--precision",
@@ -243,7 +234,7 @@ def main() -> None:
         help="Enable interactive mode for translation",
     )
 
-    # Create the parser for the "server" command
+    # Create the parser for the subcommands
     parser = argparse.ArgumentParser(description="PLaMo Translate CLI", parents=[global_parser])
 
     subparsers = parser.add_subparsers(dest="command", help="Command to run")
@@ -251,6 +242,20 @@ def main() -> None:
     _ = subparsers.add_parser(
         "show-claude-config", help="Show the MCP server config for Claude Desktop", parents=[global_parser]
     )
+
+    batch_parser = subparsers.add_parser("batch", help="Batch translate files", parents=[global_parser])
+    batch_parser.add_argument("-d", "--dir", type=str, required=True, help="Target directory")
+    batch_parser.add_argument(
+        "-pt", "--pattern", type=str, action="append", default=None,
+        help="File patterns to match (can be specified multiple times, default: ['*.md'])"
+    )
+    batch_parser.add_argument(
+        "--output-mode", type=str, default="suffix", choices=["suffix", "directory"],
+        help="Output mode: 'suffix' (README.ja.md) or 'directory' (ja/README.md)"
+    )
+    batch_parser.add_argument("--suffix", type=str, default=".ja", help="Output suffix (default: .ja)")
+    batch_parser.add_argument("--output-dir", type=str, default="ja", help="Output directory name (default: ja)")
+    batch_parser.add_argument("-R", "--recursive", action="store_true", default=False, help="Recursive search (default: False)")
 
     args = parser.parse_args()
 
@@ -350,6 +355,36 @@ def main() -> None:
                 indent=2,
                 ensure_ascii=False,
             )
+        )
+    elif args.command == "batch":
+        from plamo_translate.translator import DirectTranslator
+        from plamo_translate.batch import batch_translate
+        
+        patterns = args.pattern if args.pattern else ["*.md"]
+        
+        llama_cpp_args = None
+        if args.llama_cpp_args:
+            llama_cpp_args = json.loads(args.llama_cpp_args)
+            
+        translator = DirectTranslator(
+            model_path=args.model,
+            llama_cpp_args=llama_cpp_args,
+        )
+        
+        from_lang = args.from_lang
+        if from_lang == "English|Japanese":
+            from_lang = ""
+            
+        batch_translate(
+            directory=args.dir,
+            patterns=patterns,
+            translator=translator,
+            from_lang=from_lang,
+            to_lang=args.to,
+            output_mode=args.output_mode,
+            suffix=args.suffix,
+            output_dir=args.output_dir,
+            recursive=args.recursive,
         )
     else:
         run_translate(args)

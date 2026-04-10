@@ -56,7 +56,7 @@ class PLaMoTranslateServer(FastMCP):
 
     def load_model(self) -> Llama:
         """Load the llama-cpp model."""
-        model_path = os.getenv("PLAMO_TRANSLATE_CLI_MODEL_NAME", PLAMO_TRANSLATE_CLI_MODEL_NAME)
+        model_path = os.path.expanduser(os.getenv("PLAMO_TRANSLATE_CLI_MODEL_NAME", PLAMO_TRANSLATE_CLI_MODEL_NAME))
         # Check if the path exists
         if not os.path.exists(model_path):
             raise FileNotFoundError(f"Model file not found at {model_path}")
@@ -69,7 +69,7 @@ class PLaMoTranslateServer(FastMCP):
         llm = Llama(
             model_path=model_path,
             n_gpu_layers=-1,
-            n_ctx=int(PLAMO_MAX_TOKENS) if int(PLAMO_MAX_TOKENS) < 4096 else 4096,
+            n_ctx=int(PLAMO_MAX_TOKENS),
             verbose=self.show_progress,
             flash_attn=True,
         )
@@ -89,8 +89,10 @@ class PLaMoTranslateServer(FastMCP):
             # We need to wrap it with the dataset/translation header.
             
             prompt = "<|plamo:op|>dataset\ntranslation\n"
-            for msg in messages:
+            for i, msg in enumerate(messages):
                 prompt += f"<|plamo:op|>{msg.content}"
+                if i < len(messages) - 1:
+                    prompt += "\n"
             
             # llama-cpp-python generation
             translation = ""
